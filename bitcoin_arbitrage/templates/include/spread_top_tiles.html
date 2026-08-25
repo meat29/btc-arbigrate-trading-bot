@@ -3,7 +3,10 @@
         <div class="col-md-2 col-sm-4 col-xs-6 tile_stats_count">
             <span class="count_top"><i class="fa fa-line-chart"></i> {{ spread.exchange_buy.name }} -> {{ spread.exchange_sell.name }}</span>
             <div class="count">{{ spread.spread }}€</div>
-            <span class="count_bottom">{{ spread.exchange_buy.currency_pair.value }}</span>
+            <span class="count_bottom">
+              {{ spread.exchange_buy.currency_pair.value }}
+              {% if spread.expected_pnl is not none %} · pnl {{ '%.2f'|format(spread.expected_pnl) }}{% endif %}
+            </span>
         </div>
     {% endfor %}
 </div>

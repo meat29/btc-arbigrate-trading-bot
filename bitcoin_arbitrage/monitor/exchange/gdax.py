@@ -47,6 +47,7 @@ class GdaxAuth(AuthBase):
 class Gdax(Exchange):
     # GDAX was renamed to Coinbase Pro and later folded into Coinbase Exchange.
     base_url = "https://api.exchange.coinbase.com"
+    taker_fee_bps = 50.0
 
     currency_pair_api_representation = {
         CurrencyPair.BTC_USD: "BTC-USD",
@@ -71,22 +72,30 @@ class Gdax(Exchange):
         secret_key = secret_key or os.environ.get('COINBASE_EXCHANGE_SECRET')
         passphrase = passphrase or os.environ.get('COINBASE_EXCHANGE_PASSPHRASE')
         self.auth = GdaxAuth(api_key, secret_key, passphrase)
+        self.supports_live_orders = bool(api_key and secret_key and passphrase)
 
     @property
     def ticker_url(self) -> str:
         return f"{self.base_url}/products/{self.currency_pair_api_representation[self.currency_pair]}/ticker"
+
+    @property
+    def order_book_url(self) -> str:
+        product = self.currency_pair_api_representation[self.currency_pair]
+        return f"{self.base_url}/products/{product}/book?level=2"
 
     def _place_limit_order(self, side: str, amount: BTCAmount, limit: float) -> OrderId:
         url = f"{self.base_url}/orders/"
         data = {
             'product_id': self.currency_pair_api_representation.get(self.currency_pair),
             'side': side,
-            'size': amount,
-            'price': limit,
+            'size': str(amount),
+            'price': str(limit),
+            'type': 'limit',
+            'time_in_force': 'IOC',
         }
         response = requests.post(url, json=data, auth=self.auth)
-        json = response.json()
-        order_id = json.get('id')
+        payload = response.json()
+        order_id = payload.get('id')
         return order_id
 
     def limit_sell_order(self, amount: BTCAmount, limit: float) -> Order:
@@ -105,10 +114,19 @@ class Gdax(Exchange):
             logger.info(f'Order {order} doesn\'t return a status, it might be cancelled')
             return OrderState.CANCELLED
 
-        state_string = response.json().get('state')
+        payload = response.json()
+        state_string = payload.get('status') or payload.get('state')
 
         if state_string in ['done', 'settled']:
             return OrderState.DONE
-        elif state_string in ['open', 'pending']:
+        if state_string in ['open', 'pending', 'active']:
             return OrderState.PENDING
+        if state_string in ['cancelled', 'canceled', 'expired', 'rejected']:
+            return OrderState.CANCELLED
+        logger.warning(f'Unknown Coinbase order status {state_string} for {order}')
+        return OrderState.PENDING
+
+    def cancel_order(self, order: Order) -> None:
+        url = f'{self.base_url}/orders/{order.order_id}'
+        requests.delete(url, auth=self.auth)
 

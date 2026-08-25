@@ -3,6 +3,7 @@
       <tr>
         <th>Id</th>
         <th>Spread</th>
+        <th>Net / PnL</th>
         <th>Buy Exchange</th>
         <th>Sell Exchange</th>
         <th>Time</th>
@@ -14,6 +15,10 @@
       <tr>
         <td>{{ spread.id }}</td>
         <td>{{ spread.spread }}</td>
+        <td>
+          {% if spread.net_spread is not none %}{{ '%.2f'|format(spread.net_spread) }}{% else %}—{% endif %}
+          {% if spread.expected_pnl is not none %}<br/><small>qty {{ '%.4f'|format(spread.executable_qty or 0) }} · pnl {{ '%.2f'|format(spread.expected_pnl) }}</small>{% endif %}
+        </td>
         <td>{{ spread.exchange_buy.name }}<br/>{{ spread.exchange_buy.last_ask_price }}</td>
         <td>{{ spread.exchange_sell.name }}<br/>{{ spread.exchange_sell.last_bid_price }}</td>
         <td>{{ spread.recorded_date }}</td>

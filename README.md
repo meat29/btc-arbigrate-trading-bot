@@ -11,12 +11,15 @@ A python monitoring and trading bot which exploits price-spreads between differe
 - **Telegram** — [@k02_xx](https://t.me/k02_xx)
 
 ## Capabilities
-- Monitoring of spreads between exchanges (eg. Coinbase Exchange (formerly GDAX), Bitfinex, Bitstamp, ...)
-- Multiple currency pairs configurable (eg. BTC/EUR, ETH/USD, ...)
-- Notifications on spread thresholds (eg. spreads of > 200€) via different notification channels (eg. Pushbullet, Mail, ...)
-- Automated trading for configured spread thresholds (partly implemented)
-- Storing of historical spreads and making them available via a web UI
-- Highly [configurable](https://github.com/mammuth/bitcoin-arbitrage-trading-bot/blob/master/bitcoin_arbitrage/monitor/settings_sample.py) (currency pairs, thresholds for each notification channel or trading, historical data, ...)
+- Monitoring of spreads between exchanges (Coinbase Exchange, Bitfinex, Bitstamp, plus optional CCXT venues)
+- Order-book VWAP sizing (does not assume you can fill the full size at the top of book)
+- Net spread after per-exchange taker fees and latency slippage
+- Multiple currency pairs (BTC/EUR, ETH/USD, ...)
+- Notifications on spread thresholds via Pushbullet / stdout
+- **Paper trading by default**: simultaneous buy-low / sell-high inventory arb with risk limits
+- Optional live IOC two-leg execution (off unless you explicitly enable it; both venues must support live orders)
+- Historical spreads + paper/live trades in the web UI (`/`, `/trades`, `/api/status`)
+- Highly [configurable](bitcoin_arbitrage/monitor/settings_sample.py)
 
 ## Trading Strategy
 The following example explains *spreads* between exchanges:
@@ -60,7 +63,15 @@ This results in a spread of 600€ for the price of 1 BTC in EUR between Coinbas
 - Buy 1 BTC on Gdax
 - Simultaneously sell 1 BTC on Bitfinex
 
-**Postprocessing (steps needed to be able to repeat exploit):**    
+The bot now:
+1. Pulls L2 order books (falls back to ticker if a book is unavailable)
+2. Walks both books to get a VWAP fill for the configured size
+3. Subtracts venue taker fees + extra slippage
+4. Requires the same pair to stay profitable for `SPREAD_CONFIRMATION_CYCLES` (default 2)
+5. Checks inventory, daily caps, cooldown, and a kill switch
+6. Executes **both legs together** (paper fill at VWAP, or live IOC limits)
+
+**Postprocessing (needed to repeat the trade):**    
 - Transfer 5600€ from Bitfinex to Gdax
 - Transfer 1 BTC from Gdax to Bitfinex
 
@@ -88,12 +99,14 @@ The following table demonstrates the amount of BTC and fiat stored on the exchan
 
 **Profit: 600€** (excluding fees for simplicity)
 
-## Status of project
-The strategy worked during the *crypto boom* at the end of 2017 (with spreads of > 700€ several times a week). As of now, spreads are pretty low (< 100€) which renders using the bot risky and less attractive (change of prices during order executions, fees, ...).
+Paper mode simulates exactly this inventory shift. Live mode is opt-in (`LIVE_TRADING=1` and `PAPER_TRADING=0`) and will **halt** if only one leg fills.
 
-- Monitoring works
-- Automated trading is partly implemented, but never tested with real accounts
-- Reliability isn't as good as it should be when using the bot with real accounts
+## Status of project
+Cross-exchange spreads are usually small after fees. Run paper mode first and treat live trading as experimental.
+
+- Monitoring, net-spread math, paper trading, risk limits, and the dashboard work
+- Live trading is implemented for Coinbase Exchange (GDAX adapter) and CCXT venues with API keys; Bitfinex/Bitstamp native adapters still do not place live orders
+- Create a file named `HALT_TRADING` (or set `HALT_TRADING=1`) to stop trading immediately
 
 # Developer Information
 
@@ -112,9 +125,10 @@ Requirements:
 Run the monitor:
 - `pipenv install` - Install requirements
 - `scripts/copy-config` - Copy config file (some dummy settings are set by default)
+- If you already have `bitcoin_arbitrage/monitor/settings.py`, merge the new trading flags from `settings_sample.py` (paper trading, confirmation cycles, risk limits)
 - Set `FLASK_SECRET_KEY` to a long random value before starting the web app
 - Optional: set `FLASK_DEBUG=1` for local debugging
-- `scripts/run` - Run the monitor
+- `scripts/run` - Run the monitor (paper trading is on by default; live trading stays off)
 
 ### Running on server
 

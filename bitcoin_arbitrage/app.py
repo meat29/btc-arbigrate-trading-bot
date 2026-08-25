@@ -9,8 +9,8 @@ from pathlib import Path
 import os
 
 from dotenv import load_dotenv
-from flask import Flask, render_template, Response
-from sqlalchemy import and_, extract
+from flask import Flask, jsonify, render_template, Response
+from sqlalchemy import and_, extract, inspect, text
 
 load_dotenv()
 
@@ -35,11 +35,30 @@ app = Flask(__name__)
 app.config.from_object(config)
 db.init_app(app)
 
-# Ensure DB tables exist on first run (sqlite file).
-with app.app_context():
-    # Import models so SQLAlchemy sees all table definitions.
+def _ensure_schema() -> None:
+    """create_all will not add columns to an existing SQLite file."""
     import bitcoin_arbitrage.models  # noqa: F401
     db.create_all()
+    inspector = inspect(db.engine)
+    if 'spread' not in inspector.get_table_names():
+        return
+    existing = {column['name'] for column in inspector.get_columns('spread')}
+    additions = {
+        'net_spread': 'FLOAT',
+        'expected_pnl': 'FLOAT',
+        'executable_qty': 'FLOAT',
+        'buy_vwap': 'FLOAT',
+        'sell_vwap': 'FLOAT',
+    }
+    for name, ddl in additions.items():
+        if name not in existing:
+            db.session.execute(text(f'ALTER TABLE spread ADD COLUMN {name} {ddl}'))
+    db.session.commit()
+
+
+# Ensure DB tables exist on first run (sqlite file).
+with app.app_context():
+    _ensure_schema()
 
 
 # Tear down SQLAlchemy
@@ -58,11 +77,11 @@ def realtime():
         .limit(4)
         .all()
     )
-    last_spreads.sort(key=lambda s: (s.spread or 0), reverse=True)
+    last_spreads.sort(key=lambda s: (s.expected_pnl if s.expected_pnl is not None else s.spread or 0), reverse=True)
     return render_template('index.html', spreads=last_spreads)
 
 
-def _spreads_list_view(queryset: SQLAlchemy.Query) -> Response:
+def _spreads_list_view(queryset) -> Response:
     from bitcoin_arbitrage.models import Spread
     all = queryset.order_by(Spread.id.desc()).all()
     highest = queryset.order_by(Spread.spread.desc()).first()
@@ -89,6 +108,36 @@ def all_spreads():
     from bitcoin_arbitrage.models import Spread
     spreads_query = Spread.query
     return _spreads_list_view(spreads_query)
+
+
+@app.route('/trades')
+def trades():
+    from bitcoin_arbitrage.models import Trade
+    rows = Trade.query.order_by(Trade.id.desc()).limit(200).all()
+    return render_template('trades.html', trades=rows)
+
+
+@app.route('/api/status')
+def api_status():
+    from bitcoin_arbitrage.monitor.execution import trading_mode
+    from bitcoin_arbitrage.monitor.inventory import get_inventory
+    from bitcoin_arbitrage.monitor.risk import get_risk
+    from bitcoin_arbitrage.models import Trade
+    last_trade = Trade.query.order_by(Trade.id.desc()).first()
+    return jsonify({
+        'mode': trading_mode(),
+        'risk': get_risk().summary(),
+        'inventory': get_inventory().snapshot(),
+        'realized_pnl': get_inventory().realized_pnl,
+        'last_trade': None if last_trade is None else {
+            'id': last_trade.id,
+            'mode': last_trade.mode,
+            'status': last_trade.status,
+            'net_pnl': last_trade.net_pnl,
+            'amount': last_trade.amount,
+            'pair': last_trade.currency_pair,
+        },
+    })
 
 
 # Error

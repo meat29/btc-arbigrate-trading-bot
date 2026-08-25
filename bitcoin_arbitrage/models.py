@@ -10,6 +10,11 @@ class Spread(db.Model):
     recorded_date = db.Column(db.DateTime(timezone=True), server_default=func.now())
 
     spread = db.Column(db.Integer)
+    net_spread = db.Column(db.Float)
+    expected_pnl = db.Column(db.Float)
+    executable_qty = db.Column(db.Float)
+    buy_vwap = db.Column(db.Float)
+    sell_vwap = db.Column(db.Float)
 
     exchange_buy_id = db.Column(db.Integer, db.ForeignKey('exchange.id'))
     exchange_sell_id = db.Column(db.Integer, db.ForeignKey('exchange.id'))
@@ -26,3 +31,23 @@ class Exchange(db.Model):
     currency_pair = db.Column(db.Enum(CurrencyPair))
     last_ask_price = db.Column(db.Integer)
     last_bid_price = db.Column(db.Integer)
+
+
+class Trade(db.Model):
+    __tablename__ = 'trade'
+
+    id = db.Column(db.Integer, primary_key=True)
+    recorded_date = db.Column(db.DateTime(timezone=True), server_default=func.now())
+    mode = db.Column(db.String(16), nullable=False, default='paper')
+    status = db.Column(db.String(32), nullable=False, default='filled')
+    spread = db.Column(db.Integer)
+    net_pnl = db.Column(db.Float)
+    amount = db.Column(db.Float)
+    buy_vwap = db.Column(db.Float)
+    sell_vwap = db.Column(db.Float)
+    buy_exchange_name = db.Column(db.String(64))
+    sell_exchange_name = db.Column(db.String(64))
+    currency_pair = db.Column(db.String(32))
+    notes = db.Column(db.String(512))
+    buy_order_id = db.Column(db.String(128))
+    sell_order_id = db.Column(db.String(128))

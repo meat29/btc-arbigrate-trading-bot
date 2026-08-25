@@ -10,6 +10,7 @@ logger = setup_logger('Bitstamp')
 
 class Bitstamp(Exchange):
     base_url = "https://www.bitstamp.net/api/v2"
+    taker_fee_bps = 40.0
 
     currency_pair_api_representation = {
         CurrencyPair.BTC_USD: "btcusd",
@@ -22,6 +23,10 @@ class Bitstamp(Exchange):
     @property
     def ticker_url(self) -> str:
         return f"{self.base_url}/ticker/{self.currency_pair_api_representation[self.currency_pair]}"
+
+    @property
+    def order_book_url(self) -> str:
+        return f"{self.base_url}/order_book/{self.currency_pair_api_representation[self.currency_pair]}/"
 
     def get_account_balance(self) -> FiatAmount:
         url = f"{self.base_url}/balance/"
